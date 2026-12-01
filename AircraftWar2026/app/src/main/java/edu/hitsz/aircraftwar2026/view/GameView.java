@@ -122,6 +122,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         Log.d(TAG, "游戏线程退出");
     }
 
+    /** 重新开始一局（主线程调用；引擎引用为 volatile，游戏线程下一帧即使用新引擎） */
+    public void restart() {
+        if (screenWidth > 0) {
+            engine = new GameEngine(difficulty, Bounds.fromScreen(screenWidth, screenHeight), listener);
+        }
+    }
+
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
         topInset = insets.getInsets(WindowInsets.Type.systemBars()).top;
@@ -136,10 +143,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             return true;
         }
         if (current.isGameOver()) {
-            // 游戏结束后点击重新开始
-            if (event.getAction() == MotionEvent.ACTION_DOWN) {
-                engine = new GameEngine(difficulty, Bounds.fromScreen(screenWidth, screenHeight), listener);
-            }
+            // 游戏结束后由 Activity 的结束界面决定重开或返回
             return true;
         }
         int action = event.getActionMasked();
