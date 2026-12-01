@@ -13,7 +13,7 @@
 |---|---|---|
 | 1 | 任务书（模板 `Lab Material/Lab1/Opening Thesis Proposal Assignment.md`；成稿 `docs/Lab1_开题任务书.md`，规划网络功能：云端排行榜、双人联机对战） | 初稿完成（用户需填姓名/分工后提交） |
 | 2 | 迁移：空壳 → 资源 → SurfaceView 游戏循环 → 触屏与逻辑 | **已完成**（`AircraftWar2026/`，四步各一次提交；三种难度逻辑已迁入，`MainActivity` 固定启动 EASY） |
-| 3 | 难度选择页、Intent 跳转、MediaPlayer(BGM)/SoundPool(音效)、Handler、MVC | 材料已有，待做（可经 `GameEventListener` 接入音效与结束跳转） |
+| 3 | 难度选择页、Intent 跳转、MediaPlayer(BGM)/SoundPool(音效)、Handler、MVC | **已完成**（`DifficultyActivity`→`GameActivity`，`music` 包；用户已在模拟器人工验证声音与流程） |
 | 4 | 排行榜与本地存储 | 待更新 |
 | 5 | 网络对战 | 待更新 |
 | 6 | 自选扩展功能 | 待更新 |
@@ -48,10 +48,11 @@ edu.hitsz.aircraftwar2026
 ├── prop/      BaseProp→Hp/Bomb/Power/SuperPower/Frozen；PropType、PropFactory、PropEventPublisher/Observer
 ├── game/      GameEngine(逻辑帧)、GameWorld、Spawner、CollisionSystem、Difficulty(enum)、
 │              DifficultyRules→Easy/Normal/HardRules、DifficultyState、GameEventListener(默认空实现)
-├── view/      GameView(SurfaceView+线程)、Renderer、ImageRepository(平台层，唯一 import android.* 的包，另有 MainActivity)
-└── MainActivity
+├── music/     MyMediaPlayer(BGM/Boss BGM 互斥)、MySoundPool(4 个音效)、AudioController(实现 GameEventListener，事件→声音)
+├── view/      GameView(SurfaceView+线程，restart())、Renderer、ImageRepository
+└── DifficultyActivity(启动页，Intent extra: difficulty/sound_on)、GameActivity(承载 GameView、AudioController、结束面板)
 ```
-以上除 `view/` 与 `MainActivity` 外均为纯 Java（无 `android.*`），由 `app/src/test` 的 JVM 单测覆盖（`AircraftTest`、`GameEngineTest`，共 48 个）。
+以上除 `view/`、`music/` 与两个 Activity 外均为纯 Java（无 `android.*`），由 `app/src/test` 的 JVM 单测覆盖（`AircraftTest`、`GameEngineTest`，共 48 个）。
 关键约定：逻辑坐标宽度固定 512、高度按屏幕比例（`Bounds.fromScreen`），渲染按屏幕宽度等比缩放；游戏线程每 40ms 调用 `GameEngine.update()` 再绘制；触屏经 `GameEngine.setHeroTarget`（同步交接）；游戏线程事件经 `GameEventListener` 回调，UI 操作须由 Activity 经 `Handler(Looper.getMainLooper())` 切回主线程；图片经 `ImageRepository` 以 `inScaled=false` 一次性解码。
 
 ## 3. Archive 源码模块与依赖（`src/edu/hitsz/`）
@@ -130,7 +131,7 @@ Archive 测试：`test/edu/hitsz/aircraft/HeroAircraftTest.java`（JUnit 5，仅
 | 8 ◐ | 测试覆盖极少（仅 `HeroAircraftTest`） | 逻辑层纯 Java，补 JUnit 单测（碰撞、射击策略、道具、计分、DAO 解析） |
 | 9 ✅ | `Main.WINDOW_WIDTH/HEIGHT` 固定 512×768 | 按 `surfaceChanged` 实际尺寸比例换算 |
 
-状态（2026-11-24）：✅ 已完成；◐ 部分完成——#2 逻辑已拆为 Engine/Spawner/CollisionSystem/Renderer，GameController 待 Lab3 的 Activity 分层；#5 Boss 状态已用 `GameWorld.BossState`，音频 `music` 包待 Lab3；#8 逻辑层已补单测，DAO 解析待 Lab4；#6 待 Lab4。
+状态（2026-12-01 更新）：✅ 已完成；◐ 部分完成——#2 逻辑已拆为 Engine/Spawner/CollisionSystem/Renderer，GameActivity 已薄化，承担控制器职责；#5 Boss 状态已用 `GameWorld.BossState`，音频已迁到 `music` 包（Lab3 完成，仅音乐开关未持久化，随 Lab4 存储处理）；#8 逻辑层已补单测，DAO 解析待 Lab4；#6 待 Lab4。
 迁移中有意保留的旧版行为（保持规则等价）：被冰冻的敌机仍会射击；一颗英雄子弹可同时击中重叠的多架敌机；英雄机撞敌机直接死亡。已偏离旧版（视为修复）：英雄-敌机碰撞每帧判定（旧版只在存在英雄子弹时判定）；道具飞出底部即清除；重复冰冻时重新计时（旧版以最早的线程为准）。
 
 保持行为等价的前提：优化不得改变游戏规则（分数、难度曲线、道具效果）——除非用户同意；对比基线为 Archive 行为。
@@ -168,12 +169,12 @@ emulator -list-avds
 emulator -avd Medium_Phone_API_37.0 -no-snapshot &      # 启动模拟器（后台）
 adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n <applicationId>/<包名>.MainActivity
+adb shell am start -n <applicationId>/<包名>.DifficultyActivity
 adb logcat -v time | grep -E "FATAL EXCEPTION|<TAG>"     # 崩溃先找 FATAL EXCEPTION 与 Caused by
 adb shell pidof <applicationId>
 adb exec-out screencap -p > /tmp/screen.png              # 截图验证 UI
 ```
-> 已验证：`./gradlew assembleDebug testDebugUnitTest lintDebug` ✔（需 `JAVA_HOME` 指向 Android Studio JBR，`ANDROID_HOME` 如上，沙箱内需联网/放开权限）；`adb install -r`、`adb shell am start -n edu.hitsz.aircraftwar2026/.MainActivity`、`adb exec-out screencap -p`、`adb shell input swipe`、`adb logcat -d -s GameView:D MainActivity:I AndroidRuntime:E` ✔。未验证：`connectedDebugAndroidTest`。
+> 已验证：`./gradlew assembleDebug testDebugUnitTest lintDebug` ✔（需 `JAVA_HOME` 指向 Android Studio JBR，`ANDROID_HOME` 如上，沙箱内需联网/放开权限）；`adb install -r`、`adb shell am start -n edu.hitsz.aircraftwar2026/.MainActivity`（Lab2 时；Lab3 后入口为 `.DifficultyActivity`，日志 TAG 为 `GameActivity`，未重新实测）、`adb exec-out screencap -p`、`adb shell input swipe`、`adb logcat -d -s GameView:D MainActivity:I AndroidRuntime:E` ✔。未验证：`connectedDebugAndroidTest`。
 > 注意：`emulator` 必须在**持久的后台 shell** 中启动（短命令结束会连带杀死模拟器）；`adb wait-for-device` 在无设备时会一直阻塞，勿放进前台命令。用户通常已在 Android Studio 开着 `Medium_Phone_API_37.0`（`adb devices` 里为 `emulator-5554`）。
 > 已知无害日志：游戏页退出/重启（含 Android Studio 点 Run）时 logcat 会出现 `BufferQueueProducer: disconnect: not connected (req=2)` 与 `Surface: failed to disconnect ... Error -19 (NO_INIT)`。已在 API 37 模拟器复现，出现在游戏线程已 join 退出之后，由系统在 Surface 销毁时重复断开所致，不影响功能；改用 `lockHardwareCanvas` 反而产生更多错误日志，故保持 `lockCanvas`。若出现 FATAL EXCEPTION 或游戏线程未退出才需排查。
 
@@ -212,3 +213,4 @@ java -cp "/tmp/aw-out:lib/*" edu.hitsz.application.Main     # 需要图形界面
   - 2026-11-24：初版（基于 Lab1–3 材料与 Archive 分析）。
   - 2026-11-24：新增 `.gitignore`、`docs/Lab1_开题任务书.md`；创建 GitHub 远程仓库 AircraftWar-Android；更新 §1、§2、§6。
   - 2026-11-24：Lab2 完成：创建 `AircraftWar2026/`，迁移逻辑并落实 §7 多项优化；更新 §1、§2（工程结构）、§7（状态）、§8（已验证命令、无害日志）。
+ - 2026-12-01：Lab3 完成：新增 `DifficultyActivity`/`GameActivity`、`music` 包、`res/raw` 音频（wav 取自 Archive `src/videos`，`Lab Material/Lab3` 中无 wav）；游戏结束改为结束面板（重开/返回），GameView 不再点屏重开；更新 §1、§2、§7、§8。
